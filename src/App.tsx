@@ -41,15 +41,26 @@ import {
   Check,
   LineChart,
   Package,
-  BookOpen
+  BookOpen,
+  PieChart,
+  Edit2,
+  Edit3
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+
+import { RichEditor } from './RichEditor';
 
 // --- Types ---
 
 type AccountStatus = 'disconnected' | 'connecting' | 'connected';
 type AppState = 'idle' | 'processing' | 'result';
-type View = 'home' | 'history' | 'help' | 'export' | 'demo';
+type View = 'home' | 'history' | 'help' | 'export' | 'demo' | 'lab';
+
+interface ToastMessage {
+  id: string;
+  message: string;
+  type: 'success' | 'error' | 'info';
+}
 
 interface FileItem {
   id: string;
@@ -66,11 +77,56 @@ interface SyncData {
   topHooks: string[];
 }
 
+interface StrategyWeight {
+  id: string;
+  label: string;
+  sideA: string;
+  sideB: string;
+  value: number; // 0 to 100
+}
+
+interface CoreAnchor {
+  id: string;
+  label: string;
+  active: boolean;
+}
+
+interface AnalysisResult {
+  hooks: { id: string, title: string, content: string, impact: number, color: string }[];
+  caption: string;
+  tags: string[];
+}
+
 // --- Icons & Assets ---
 
 const BrandLogo = ({ className = "w-8 h-8" }: { className?: string }) => (
   <div className={`${className} bg-brand rounded-xl flex items-center justify-center shadow-lg shadow-brand/20`}>
     <Zap className="text-white w-2/3 h-2/3 fill-current" />
+  </div>
+);
+
+const ToastContainer = ({ toasts }: { toasts: ToastMessage[] }) => (
+  <div className="fixed top-8 left-1/2 -translate-x-1/2 z-[100] flex flex-col gap-3 pointer-events-none">
+    <AnimatePresence>
+      {toasts.map(t => (
+        <motion.div 
+          key={t.id} 
+          initial={{ y: -50, opacity: 0, scale: 0.9 }} 
+          animate={{ y: 0, opacity: 1, scale: 1 }} 
+          exit={{ y: -50, opacity: 0, scale: 0.9 }} 
+          className={`px-6 py-3 rounded-full shadow-2xl flex items-center gap-3 pointer-events-auto ${
+            t.type === 'error' ? 'bg-[#FC354C] text-white' : 
+            t.type === 'success' ? 'bg-[#00D49C] text-white' : 
+            'bg-slate-900 text-white'
+          }`}
+        >
+           {t.type === 'error' && <AlertCircle className="w-4 h-4" />}
+           {t.type === 'success' && <CheckCircle2 className="w-4 h-4" />}
+           {t.type === 'info' && <AlertCircle className="w-4 h-4 text-white/50" />}
+           <span className="text-sm font-bold tracking-wide">{t.message}</span>
+        </motion.div>
+      ))}
+    </AnimatePresence>
   </div>
 );
 
@@ -93,6 +149,7 @@ const Navbar = ({ status, onConnect, currentView, setView }: {
 
   const navItems = [
     { name: '工作台', view: 'home' as View },
+    { name: '创作者实验室', view: 'lab' as View },
     { name: '历史记录', view: 'history' as View },
     { name: '导出中心', view: 'export' as View },
     { name: '产品演示', view: 'demo' as View },
@@ -300,10 +357,133 @@ const Hero = () => (
   </section>
 );
 
-const UserPersona = ({ status, syncData, onConnect, onDisconnect }: { status: AccountStatus, syncData: SyncData | null, onConnect: () => void, onDisconnect: () => void }) => {
+const UserPersona = ({ 
+  status, 
+  syncData, 
+  onConnect, 
+  onDisconnect,
+  showToast,
+  setSyncData,
+  setAccountStatus
+}: { 
+  status: AccountStatus, 
+  syncData: SyncData | null, 
+  onConnect: () => void, 
+  onDisconnect: () => void,
+  showToast: (msg: string, type?: 'success'|'error'|'info') => void,
+  setSyncData: (data: SyncData) => void,
+  setAccountStatus: (status: AccountStatus) => void
+}) => {
+  const [showManualModal, setShowManualModal] = useState(false);
+  const [manualForm, setManualForm] = useState({
+    followers: '',
+    freq: '',
+    niche: '',
+    style: ''
+  });
+
+  const handleManualSubmit = () => {
+    if (!manualForm.followers || !manualForm.freq || !manualForm.niche || !manualForm.style) {
+      showToast('请完整填写基础维度，以便精准校对特征', 'error');
+      return;
+    }
+    setShowManualModal(false);
+    setAccountStatus('connecting');
+    setTimeout(() => {
+      setSyncData({
+        posts: parseInt(manualForm.freq) * 4 || 120, // rough calc
+        avgLikes: parseInt(manualForm.followers) > 10000 ? '5,000+' : '500+',
+        style: manualForm.style,
+        niche: manualForm.niche,
+        topHooks: ['最新干货笔记...', '别怪我没告诉你！', '今天这篇纯干货', '实测好用推荐']
+      });
+      setAccountStatus('connected');
+      showToast('DNA 画像已生成完毕', 'success');
+    }, 1500);
+  };
+
   if (status === 'disconnected') {
     return (
       <div className="relative group overflow-hidden bg-white border border-slate-100 rounded-[4rem] p-12 lg:p-24 shadow-sm hover:shadow-2xl transition-all duration-700 premium-shadow">
+        
+        {/* Manual Modal Overlay */}
+        <AnimatePresence>
+          {showManualModal && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center pointer-events-auto">
+              <motion.div 
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
+                onClick={() => setShowManualModal(false)}
+              />
+              <motion.div 
+                initial={{ scale: 0.95, opacity: 0, y: 20 }}
+                animate={{ scale: 1, opacity: 1, y: 0 }}
+                exit={{ scale: 0.95, opacity: 0, y: 20 }}
+                className="relative bg-white rounded-[3rem] p-12 shadow-2xl w-full max-w-lg mx-4 z-10 space-y-8 overflow-y-auto max-h-[90vh]"
+              >
+                <div className="flex items-center justify-between">
+                   <h3 className="text-2xl font-display font-bold">手动构建 DNA</h3>
+                   <button onClick={() => setShowManualModal(false)} className="w-10 h-10 bg-slate-50 flex items-center justify-center rounded-full text-slate-400 hover:text-slate-900 hover:bg-slate-100 transition-colors">
+                     <X className="w-5 h-5" />
+                   </button>
+                </div>
+                
+                <div className="space-y-5">
+                   <div className="space-y-2">
+                     <label className="text-[11px] font-bold text-slate-400 uppercase tracking-widest pl-2">粉丝量级预估</label>
+                     <input 
+                       type="text" 
+                       placeholder="如：1.2万" 
+                       value={manualForm.followers}
+                       onChange={e => setManualForm({...manualForm, followers: e.target.value})}
+                       className="w-full bg-slate-50 border border-slate-100 py-4 px-6 rounded-2xl focus:outline-none focus:ring-4 focus:ring-brand/10 focus:border-brand/40"
+                     />
+                   </div>
+                   <div className="space-y-2">
+                     <label className="text-[11px] font-bold text-slate-400 uppercase tracking-widest pl-2">月均发文频率</label>
+                     <input 
+                       type="text" 
+                       placeholder="如：12次/月" 
+                       value={manualForm.freq}
+                       onChange={e => setManualForm({...manualForm, freq: e.target.value})}
+                       className="w-full bg-slate-50 border border-slate-100 py-4 px-6 rounded-2xl focus:outline-none focus:ring-4 focus:ring-brand/10 focus:border-brand/40"
+                     />
+                   </div>
+                   <div className="space-y-2">
+                     <label className="text-[11px] font-bold text-slate-400 uppercase tracking-widest pl-2">核心品类</label>
+                     <input 
+                       type="text" 
+                       placeholder="如：美妆评测 / 效率工具" 
+                       value={manualForm.niche}
+                       onChange={e => setManualForm({...manualForm, niche: e.target.value})}
+                       className="w-full bg-slate-50 border border-slate-100 py-4 px-6 rounded-2xl focus:outline-none focus:ring-4 focus:ring-brand/10 focus:border-brand/40"
+                     />
+                   </div>
+                   <div className="space-y-2">
+                     <label className="text-[11px] font-bold text-slate-400 uppercase tracking-widest pl-2">目标人设感</label>
+                     <input 
+                       type="text" 
+                       placeholder="如：真诚耿直 / 专业背书" 
+                       value={manualForm.style}
+                       onChange={e => setManualForm({...manualForm, style: e.target.value})}
+                       className="w-full bg-slate-50 border border-slate-100 py-4 px-6 rounded-2xl focus:outline-none focus:ring-4 focus:ring-brand/10 focus:border-brand/40"
+                     />
+                   </div>
+                </div>
+
+                <button 
+                  onClick={handleManualSubmit}
+                  className="w-full py-5 bg-brand text-white rounded-full font-bold shadow-lg hover:shadow-brand/30 transition-all active:scale-95"
+                >
+                  确立画像
+                </button>
+              </motion.div>
+            </div>
+          )}
+        </AnimatePresence>
+
         <div className="absolute top-1/2 right-0 -translate-y-1/2 p-20 text-slate-50 opacity-20 group-hover:opacity-40 transition-opacity pointer-events-none -mr-20">
            <UserPlus className="w-[450px] h-[450px]" />
         </div>
@@ -328,7 +508,7 @@ const UserPersona = ({ status, syncData, onConnect, onDisconnect }: { status: Ac
           </p>
           
           <div className="flex flex-col sm:flex-row gap-5 items-center max-w-2xl">
-             <div className="relative flex-1 w-full group/input">
+             <div className="relative flex-1 w-full group/input z-0">
                 <Search className="absolute left-7 top-1/2 -translate-y-1/2 w-6 h-6 text-slate-300 group-focus-within/input:text-brand transition-colors" />
                 <input 
                   type="text" 
@@ -340,7 +520,13 @@ const UserPersona = ({ status, syncData, onConnect, onDisconnect }: { status: Ac
               onClick={onConnect}
               className="w-full sm:w-auto px-12 py-6 bg-slate-900 text-white rounded-[2.5rem] font-bold text-lg hover:bg-black transition-all shadow-2xl active:scale-95 whitespace-nowrap"
              >
-                立即开始学习
+                深度提取
+             </button>
+             <button 
+              onClick={() => setShowManualModal(true)}
+              className="w-full sm:w-auto px-10 py-6 bg-white border-2 border-slate-100 text-slate-600 rounded-[2.5rem] font-bold text-lg hover:border-slate-300 hover:text-slate-900 transition-all active:scale-95 whitespace-nowrap"
+             >
+                手动构建
              </button>
           </div>
           
@@ -487,20 +673,70 @@ const UserPersona = ({ status, syncData, onConnect, onDisconnect }: { status: Ac
   );
 };
 
-const WorkspaceLayout = ({ appState, onStart }: { appState: AppState, onStart: () => void }) => {
+const WorkspaceLayout = ({ 
+  appState, 
+  onStart, 
+  files, 
+  setFiles,
+  strategyWeights,
+  setStrategyWeights,
+  coreAnchors,
+  setCoreAnchors,
+  analysisResult,
+  showToast
+}: { 
+  appState: AppState, 
+  onStart: () => void,
+  files: FileItem[],
+  setFiles: React.Dispatch<React.SetStateAction<FileItem[]>>,
+  strategyWeights: StrategyWeight[],
+  setStrategyWeights: React.Dispatch<React.SetStateAction<StrategyWeight[]>>,
+  coreAnchors: CoreAnchor[],
+  setCoreAnchors: React.Dispatch<React.SetStateAction<CoreAnchor[]>>,
+  analysisResult: AnalysisResult | null,
+  showToast: (msg: string, type?: 'success'|'error'|'info') => void
+}) => {
   const [isDragging, setIsDragging] = useState(false);
-  const [files, setFiles] = useState<FileItem[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleFiles = (newFiles: FileList | null) => {
     if (!newFiles) return;
-    const items: FileItem[] = Array.from(newFiles).map(f => ({
-      id: Math.random().toString(36).substr(2, 9),
-      file: f,
-      status: 'completed',
-      progress: 100
+    const maxSize = 200 * 1024 * 1024; // 200MB
+    const validFiles: {file: File, id: string}[] = [];
+    
+    Array.from(newFiles).forEach(f => {
+      if (f.size > maxSize) {
+        showToast(`素材 [${f.name}] 超过 200MB 限制，请裁剪后投喂`, 'error');
+      } else {
+        validFiles.push({ file: f, id: Math.random().toString(36).substr(2, 9) });
+      }
+    });
+
+    if (validFiles.length === 0) return;
+
+    // Simulate upload progress
+    const initItems: FileItem[] = validFiles.map(vf => ({
+      id: vf.id,
+      file: vf.file,
+      status: 'uploading',
+      progress: 0
     }));
-    setFiles(prev => [...prev, ...items]);
+
+    setFiles(prev => [...prev, ...initItems]);
+
+    initItems.forEach(item => {
+      let progress = 0;
+      const interval = setInterval(() => {
+        progress += Math.floor(Math.random() * 20) + 10;
+        if (progress >= 100) {
+          progress = 100;
+          clearInterval(interval);
+          setFiles(prev => prev.map(f => f.id === item.id ? { ...f, status: 'completed', progress: 100 } : f));
+        } else {
+          setFiles(prev => prev.map(f => f.id === item.id ? { ...f, progress } : f));
+        }
+      }, 300);
+    });
   };
 
   const onDrop = (e: React.DragEvent) => {
@@ -512,6 +748,15 @@ const WorkspaceLayout = ({ appState, onStart }: { appState: AppState, onStart: (
   const removeFile = (id: string) => {
     setFiles(prev => prev.filter(f => f.id !== id));
   };
+  
+  const updateWeight = (id: string, newVal: number) => {
+    setStrategyWeights(prev => prev.map(w => w.id === id ? { ...w, value: newVal } : w));
+  };
+
+  const toggleAnchor = (id: string) => {
+    setCoreAnchors(prev => prev.map(a => a.id === id ? { ...a, active: !a.active } : a));
+  };
+
 
   return (
     <section id="workspace" className="py-32 max-w-7xl mx-auto px-6">
@@ -553,7 +798,7 @@ const WorkspaceLayout = ({ appState, onStart }: { appState: AppState, onStart: (
                   </div>
                   <div className="text-center px-10">
                     <p className="font-bold text-slate-900 text-xl mb-3">点击或拖拽文件进入</p>
-                    <p className="text-sm text-slate-400 leading-relaxed max-w-[280px] mx-auto">支持 MP4, MOV, PDF. 单个最高 500MB，支持多片段并行投喂</p>
+                    <p className="text-sm text-slate-400 leading-relaxed max-w-[280px] mx-auto">支持 MP4, MOV, PDF. 单个最高 200MB，支持多片段并行投喂</p>
                   </div>
                 </div>
 
@@ -571,15 +816,25 @@ const WorkspaceLayout = ({ appState, onStart }: { appState: AppState, onStart: (
                           key={file.id}
                           initial={{ x: -20, opacity: 0 }}
                           animate={{ x: 0, opacity: 1 }}
-                          className="flex items-center justify-between p-4 bg-slate-50 rounded-2xl border border-slate-100"
+                          className="relative overflow-hidden flex items-center justify-between p-4 bg-slate-50 rounded-2xl border border-slate-100"
                         >
-                          <div className="flex items-center gap-4 overflow-hidden">
+                          {file.status === 'uploading' && (
+                            <div className="absolute top-0 left-0 bottom-0 bg-brand/10 w-full rounded-r-2xl pointer-events-none transition-all duration-300" style={{ transform: `translateX(${(file.progress - 100)}%)` }} />
+                          )}
+                          <div className="flex items-center gap-4 overflow-hidden relative z-10 w-full">
                             <Video className="w-5 h-5 text-brand shrink-0" />
-                            <span className="text-sm font-bold text-slate-900 truncate">{file.file.name}</span>
+                            <div className="flex-1 min-w-0 pr-4">
+                               <span className="text-sm font-bold text-slate-900 truncate block">{file.file.name}</span>
+                               {file.status === 'uploading' && <span className="text-[10px] text-brand/70 font-bold block">解构成像中 {file.progress}%</span>}
+                            </div>
                           </div>
-                          <button onClick={(e) => { e.stopPropagation(); removeFile(file.id); }} className="p-2 text-slate-300 hover:text-red-500 transition-colors">
-                            <X className="w-4 h-4" />
-                          </button>
+                          {file.status === 'uploading' ? (
+                            <div className="w-4 h-4 rounded-full border-2 border-brand border-t-transparent animate-spin shrink-0 relative z-10" />
+                          ) : (
+                            <button onClick={(e) => { e.stopPropagation(); removeFile(file.id); }} className="p-2 text-slate-300 hover:text-red-500 transition-colors shrink-0 relative z-10">
+                              <X className="w-4 h-4" />
+                            </button>
+                          )}
                         </motion.div>
                       ))}
                     </motion.div>
@@ -589,25 +844,38 @@ const WorkspaceLayout = ({ appState, onStart }: { appState: AppState, onStart: (
 
               <div className="space-y-10">
                 <div className="space-y-6">
-                  <h4 className="text-[11px] font-bold text-slate-400 uppercase tracking-[0.3em]">流量分发权重</h4>
+                  <h4 className="text-[11px] font-bold text-slate-400 uppercase tracking-[0.3em] flex items-center justify-between">
+                    <span>流量分发策略调节</span>
+                  </h4>
                   <div className="space-y-8">
-                    {[
-                      { label: '商业转化', side: '自然流露', val: 75 },
-                      { label: 'SEO 占坑', side: '情感共鸣', val: 35 }
-                    ].map((slider, i) => (
-                      <div key={i} className="space-y-4">
+                    {strategyWeights.map((slider) => (
+                      <div key={slider.id} className="space-y-4 group">
                          <div className="flex justify-between text-[11px] font-bold text-slate-900 uppercase tracking-tighter">
-                            <span>{slider.label}</span>
-                            <span className="text-slate-300">/</span>
-                            <span>{slider.side}</span>
+                            <span className={slider.value < 50 ? 'text-brand' : ''}>{slider.sideA}</span>
+                            <span className="text-slate-300 px-2 flex-1 text-center border-b border-dashed border-slate-100 mb-1.5 opacity-0 group-hover:opacity-100 transition-opacity">{slider.label}</span>
+                            <span className={slider.value > 50 ? 'text-brand' : ''}>{slider.sideB}</span>
                          </div>
-                         <div className="h-2 bg-slate-50 rounded-full relative overflow-hidden group/bar">
-                            <motion.div 
-                              initial={{ width: 0 }}
-                              whileInView={{ width: `${slider.val}%` }}
-                              transition={{ duration: 1, delay: 0.5 }}
-                              className="absolute h-full bg-slate-900 group-hover/bar:bg-brand transition-colors" 
+                         <div className="relative">
+                            <input 
+                              type="range" 
+                              min="0" 
+                              max="100" 
+                              value={slider.value}
+                              onChange={(e) => updateWeight(slider.id, parseInt(e.target.value))}
+                              className="w-full absolute inset-0 z-10 opacity-0 cursor-pointer"
                             />
+                            <div className="h-2 bg-slate-100 rounded-full relative overflow-hidden group/bar">
+                               <motion.div 
+                                 className="absolute h-full bg-slate-900 transition-colors pointer-events-none" 
+                                 style={{ width: `${slider.value}%` }} 
+                               />
+                               {slider.value !== 50 && (
+                                  <div 
+                                    className="absolute top-1/2 -translate-y-1/2 w-1 h-3 bg-white" 
+                                    style={{ left: `${slider.value}%`, transform: `translate(-50%, -50%)` }} 
+                                  />
+                               )}
+                            </div>
                          </div>
                       </div>
                     ))}
@@ -615,16 +883,17 @@ const WorkspaceLayout = ({ appState, onStart }: { appState: AppState, onStart: (
                 </div>
 
                 <div className="space-y-6">
-                   <h4 className="text-[11px] font-bold text-slate-400 uppercase tracking-[0.3em]">核心锚点</h4>
+                   <h4 className="text-[11px] font-bold text-slate-400 uppercase tracking-[0.3em]">核心锚点定制</h4>
                    <div className="flex flex-wrap gap-3">
-                      {['#精致探店', '#成都生活', '#我的私藏', '#美食分享'].map(tag => (
-                        <button key={tag} className="px-6 py-3 bg-white border border-slate-100 rounded-2xl text-xs font-bold text-slate-600 hover:border-brand hover:text-brand hover:shadow-xl hover:shadow-brand/[0.03] transition-all">
-                          {tag}
+                      {coreAnchors.map(anchor => (
+                        <button 
+                          key={anchor.id} 
+                          onClick={() => toggleAnchor(anchor.id)}
+                          className={`px-6 py-3 border rounded-2xl text-xs font-bold transition-all ${anchor.active ? 'bg-brand/[0.05] border-brand text-brand shadow-md shadow-brand/10' : 'bg-white border-slate-100 text-slate-500 hover:border-slate-300'}`}
+                        >
+                          {anchor.label}
                         </button>
                       ))}
-                      <button className="w-12 h-12 border-2 border-dashed border-slate-100 rounded-2xl flex items-center justify-center text-slate-300 hover:text-brand hover:border-brand transition-all">
-                        <Plus className="w-5 h-5" />
-                      </button>
                    </div>
                 </div>
               </div>
@@ -726,7 +995,7 @@ const WorkspaceLayout = ({ appState, onStart }: { appState: AppState, onStart: (
                   </div>
                 )}
 
-                {appState === 'result' && (
+                {appState === 'result' && analysisResult && (
                   <motion.div 
                     initial={{ opacity: 0, y: 20 }}
                     animate={{ opacity: 1, y: 0 }}
@@ -735,19 +1004,15 @@ const WorkspaceLayout = ({ appState, onStart }: { appState: AppState, onStart: (
                      <div className="flex items-center justify-between mb-6">
                         <div className="space-y-2 text-left">
                           <h3 className="text-4xl lg:text-5xl font-display font-bold leading-tight tracking-tight">分析报告已就绪</h3>
-                          <p className="text-white/40 text-lg">锁定爆款潜力的 <span className="text-brand font-bold">3</span> 个关键决策维度</p>
+                          <p className="text-white/40 text-lg">基于您选择的 {analysisResult.tags.length} 个锚点，生成了 <span className="text-brand font-bold">{analysisResult.hooks.length}</span> 个关键决策维度</p>
                         </div>
-                        <div className="w-20 h-20 bg-brand/10 border border-brand/20 rounded-[2.5rem] flex items-center justify-center pulse-glow hidden sm:flex">
+                        <div className="w-20 h-20 bg-brand/10 border border-brand/20 rounded-[2.5rem] p-4 pulse-glow hidden sm:flex items-center justify-center">
                            <Sparkles className="w-10 h-10 text-brand" />
                         </div>
                      </div>
                      
                      <div className="space-y-5">
-                        {[
-                          { id: '01', title: '冲突流：视角反差', hook: '“被骗了！这家店居然这么排骨...”', impact: '98', color: 'bg-brand' },
-                          { id: '02', title: '叙事流：生活日常', hook: '“听这段声音，你就知道它有多脆”', impact: '92', color: 'bg-white/10' },
-                          { id: '03', title: '搜索流：极限性价比', hook: '“15块钱吃撑，还没人知道这里”', impact: '87', color: 'bg-white/10' }
-                        ].map((p, i) => (
+                        {analysisResult.hooks.map((p, i) => (
                           <motion.div 
                             key={p.id}
                             initial={{ opacity: 0, x: 30 }}
@@ -761,12 +1026,12 @@ const WorkspaceLayout = ({ appState, onStart }: { appState: AppState, onStart: (
                                 </span>
                                 <div className="text-left">
                                    <p className="text-[11px] font-bold text-brand uppercase tracking-[0.3em] mb-2">{p.title}</p>
-                                   <p className="text-2xl font-bold group-hover:text-white transition-colors">“{p.hook}”</p>
+                                   <p className="text-2xl font-bold group-hover:text-white transition-colors">{p.content}</p>
                                 </div>
                              </div>
-                             <div className="flex items-center gap-12">
-                                <div className="text-right">
-                                   <p className="text-[10px] font-bold text-white/30 uppercase tracking-[0.2em] mb-1">Impact Score</p>
+                             <div className="flex items-center gap-12 text-right">
+                                <div>
+                                   <p className="text-[10px] font-bold text-white/30 uppercase tracking-[0.2em] mb-1">Impact</p>
                                    <p className="text-2xl font-mono font-bold text-brand">{p.impact}</p>
                                 </div>
                              </div>
@@ -783,7 +1048,76 @@ const WorkspaceLayout = ({ appState, onStart }: { appState: AppState, onStart: (
   );
 };
 
-const VideoPreviewArea = () => (
+const VideoPreviewArea = ({ analysisResult, setAnalysisResult, files, showToast, strategyWeights }: { analysisResult: AnalysisResult, setAnalysisResult: (a: AnalysisResult) => void, files: FileItem[], showToast: (msg: string, type?: 'success'|'error'|'info') => void, strategyWeights: StrategyWeight[] }) => {
+  const [copied, setCopied] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [mediaUrl, setMediaUrl] = useState<string>('https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=1000&auto=format&fit=crop&q=60');
+  const [isVideo, setIsVideo] = useState(false);
+
+  useEffect(() => {
+    if (files.length > 0 && files[0].file) {
+      const url = URL.createObjectURL(files[0].file);
+      setMediaUrl(url);
+      setIsVideo(files[0].file.type.startsWith('video/'));
+      return () => URL.revokeObjectURL(url);
+    }
+  }, [files]);
+
+  const handleCopy = () => {
+    // extract text from HTML in caption
+    const textContent = new DOMParser().parseFromString(analysisResult.caption, 'text/html').body.textContent || '';
+    const fullText = `${analysisResult.hooks[0]?.content || ''}\n\n${textContent}\n\n${analysisResult.tags.join(' ')}`;
+    navigator.clipboard.writeText(fullText);
+    setCopied(true);
+    showToast('文案已复制到剪贴板！', 'success');
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleExport = () => {
+    if (exporting) return;
+    setExporting(true);
+    
+    // Generate a simple HTML document containing the mixed media content
+    const exportContent = `
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <meta charset="utf-8">
+        <title>导出文档: ${analysisResult.hooks[0]?.content || '无标题'}</title>
+        <style>
+          body { font-family: sans-serif; max-width: 600px; margin: 40px auto; line-height: 1.6; color: #333; }
+          img { max-width: 100%; border-radius: 8px; margin: 16px 0; }
+          .tags { display: flex; gap: 8px; margin-top: 24px; }
+          .tag { background: #f1f5f9; padding: 4px 8px; border-radius: 4px; font-size: 12px; }
+        </style>
+      </head>
+      <body>
+        <h2>${analysisResult.hooks[0]?.content || '文档'}</h2>
+        <div>${analysisResult.caption}</div>
+        <div class="tags">
+          ${analysisResult.tags.map(t => `<span class="tag">#${t}</span>`).join('')}
+        </div>
+      </body>
+      </html>
+    `;
+
+    const blob = new Blob([exportContent], { type: 'text/html' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Copy_Export_${Date.now()}.html`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+
+    setTimeout(() => {
+      setExporting(false);
+      showToast('所有项目均已成功导出并保存至本地文件。', 'success');
+    }, 1000);
+  };
+
+  return (
   <section className="py-32 bg-white relative overflow-hidden">
     <div className="max-w-7xl mx-auto px-6 relative z-10">
       <div className="flex flex-col md:flex-row items-end justify-between mb-24 gap-10">
@@ -799,7 +1133,7 @@ const VideoPreviewArea = () => (
           </div>
           <h2 className="text-4xl md:text-6xl font-display font-bold text-slate-900 mb-8 tracking-tight leading-tight">发布前最后一公里：实机预览</h2>
           <p className="text-xl text-slate-500 leading-relaxed font-light">
-            通过 AI 深度渲染技术，我们为您预演在小红书真实环境下的呈现形态。确保每一帧视觉、每一句对标文案都已达到“公域捕获”级别。
+            基于投喂的真实素材片段，我们为您预演在小红书环境下的呈现形态。图文混排编辑让您可以直接插入图片辅助说明。
           </p>
         </motion.div>
         <motion.div 
@@ -808,10 +1142,9 @@ const VideoPreviewArea = () => (
           viewport={{ once: true }}
           className="flex gap-4"
         >
-           <button className="px-10 py-6 bg-slate-900 text-white rounded-[2rem] font-bold flex items-center gap-4 transition-all hover:bg-black active:scale-[0.98] shadow-2xl relative overflow-hidden group">
-             <span className="relative z-10">立即复制全套方案</span>
-             <Download className="w-5 h-5 group-hover:translate-y-1 transition-transform relative z-10" />
-             <div className="absolute inset-0 bg-brand/20 translate-y-full group-hover:translate-y-0 transition-transform duration-500" />
+           <button onClick={handleCopy} className={`px-10 py-6 text-white rounded-[2rem] font-bold flex items-center gap-4 transition-all hover:bg-black active:scale-[0.98] shadow-2xl relative overflow-hidden group ${copied ? 'bg-brand' : 'bg-slate-900'}`}>
+             <span className="relative z-10">{copied ? '已复制全部文案！' : '一键提取全量文案'}</span>
+             {copied ? <CheckCircle className="w-5 h-5 relative z-10" /> : <Package className="w-5 h-5 group-hover:translate-y-1 transition-transform relative z-10" />}
            </button>
         </motion.div>
       </div>
@@ -827,46 +1160,59 @@ const VideoPreviewArea = () => (
           >
              <div className="absolute inset-0 bg-slate-900 rounded-[5rem] shadow-[0_100px_100px_-50px_rgba(0,0,0,0.4)] border-[14px] border-slate-900 ring-4 ring-slate-100 ring-offset-[14px] overflow-hidden group-hover/device:shadow-[0_120px_120px_-40px_rgba(252,53,76,0.15)] transition-all duration-700">
                 {/* Dynamic Content */}
-                <div className="absolute inset-0 bg-cover bg-center transition-transform duration-1000 group-hover/device:scale-105" style={{ backgroundImage: 'url(https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=1000&auto=format&fit=crop&q=60)' }}>
-                   <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/20" />
+                <div className="absolute inset-0 bg-black transition-transform duration-1000 group-hover/device:scale-105 flex items-center justify-center">
+                   {isVideo ? (
+                     <video src={mediaUrl} className="w-full h-full object-cover opacity-90" autoPlay muted loop playsInline />
+                   ) : (
+                     <img src={mediaUrl} className="w-full h-full object-cover opacity-90" />
+                   )}
+                   <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/40 to-black/20" />
                    
                    {/* Play Button with Glassmorphism */}
-                   <div className="absolute inset-0 flex items-center justify-center">
-                      <div className="w-24 h-24 bg-white/10 backdrop-blur-md rounded-full flex items-center justify-center border border-white/20 hover:scale-110 transition-transform cursor-pointer group-hover/btn:bg-white/20">
-                         <Play className="w-10 h-10 text-white fill-current translate-x-1" />
-                      </div>
-                   </div>
+                   {isVideo && (
+                     <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                        <div className="w-24 h-24 bg-white/10 backdrop-blur-md rounded-full flex items-center justify-center border border-white/20 hover:scale-110 transition-transform cursor-pointer group-hover/btn:bg-white/20 pointer-events-auto">
+                           <Play className="w-10 h-10 text-white fill-current translate-x-1" />
+                        </div>
+                     </div>
+                   )}
                    
                    {/* Bottom info */}
-                   <div className="absolute bottom-20 left-6 right-16 text-white space-y-4">
-                     <p className="font-bold text-lg leading-snug drop-shadow-lg">千万别来这家店，我怕你来了就不想走... 😭</p>
-                     <p className="text-xs opacity-70 leading-relaxed font-light">本来只是想随便解决一顿，结果直接被这个香迷糊了！这种宝藏店真的是...</p>
-                     <div className="flex gap-2">
-                       {['#探店', '#成都美食'].map(t => <span key={t} className="px-3 py-1 bg-white/20 backdrop-blur-md rounded-lg text-[10px] font-bold">{t}</span>)}
+                   <div className="absolute bottom-[100px] left-5 right-16 text-white space-y-3 z-10">
+                     <p className="font-bold text-[17px] leading-snug drop-shadow-md">{analysisResult.hooks[0]?.content}</p>
+                     <p 
+                       className="text-[13px] opacity-90 leading-relaxed font-light line-clamp-3 drop-shadow" 
+                       dangerouslySetInnerHTML={{ __html: analysisResult.caption.replace(/<img[^>]*>/g, '[图片]') }}
+                     />
+                     <div className="flex gap-2 flex-wrap mt-2">
+                       {analysisResult.tags.map(t => <span key={t} className="px-2.5 py-1 bg-white/20 backdrop-blur-md rounded-md text-[10px] font-bold shadow-sm">{t}</span>)}
                      </div>
                    </div>
 
                    {/* Vertical Interaction Bar */}
-                   <div className="absolute right-4 bottom-32 flex flex-col items-center gap-8">
-                      <div className="w-14 h-14 rounded-full border-2 border-white shadow-2xl overflow-hidden hover:scale-110 transition-transform">
-                         <img src="https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100" className="w-full h-full object-cover" />
+                   <div className="absolute right-3 bottom-[110px] flex flex-col items-center gap-7 z-10">
+                      <div className="w-12 h-12 rounded-full border-[1.5px] border-white shadow-lg overflow-hidden hover:scale-105 transition-transform mb-2">
+                         <img src="https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100" alt="Avatar" className="w-full h-full object-cover" />
                       </div>
                       {[{i: Heart, v: '2.4w'}, {i: MessageSquare, v: '1.2k'}, {i: Bookmark, v: '5.8k'}, {i: Share2, v: '分享'}].map((item, idx) => (
-                        <div key={idx} className="flex flex-col items-center gap-1.5 text-white/90 cursor-pointer hover:text-brand transition-colors">
-                           <item.i className="w-8 h-8 drop-shadow-xl" />
-                           <span className="text-[10px] font-bold tracking-tight">{item.v}</span>
+                        <div key={idx} className="flex flex-col items-center gap-1 text-white/90 cursor-pointer hover:text-brand transition-colors">
+                           <item.i className="w-7 h-7 drop-shadow-lg" />
+                           <span className="text-[10px] font-bold tracking-tight drop-shadow">{item.v}</span>
                         </div>
                       ))}
                    </div>
                 </div>
                 
                 {/* iPhone Dynamic Island */}
-                <div className="absolute top-0 left-1/2 -translate-x-1/2 w-32 h-8 bg-slate-900 rounded-b-3xl z-40" />
+                <div className="absolute top-0 left-1/2 -translate-x-1/2 w-32 h-8 bg-black rounded-b-3xl z-40" />
                 
                 {/* Bottom Navigation */}
-                <div className="absolute bottom-0 left-0 right-0 h-20 bg-black/40 backdrop-blur-2xl border-t border-white/10 flex items-center justify-around px-6">
+                <div className="absolute bottom-0 left-0 right-0 h-[80px] bg-black/80 backdrop-blur-3xl border-t border-white/10 flex items-start pt-4 justify-around px-6 z-50">
                    {[Layout, Search, PlusSquare, MessageSquare, User].map((Ic, i) => (
-                     <Ic key={i} className={`w-7 h-7 transition-colors ${i === 2 ? 'text-brand scale-125' : 'text-white/30 hover:text-white'}`} />
+                     <div key={i} className={`flex flex-col items-center justify-center gap-1 ${i===2 ? '-mt-2' : ''}`}>
+                       <Ic className={`w-6 h-6 transition-colors ${i === 2 ? 'text-brand scale-125' : 'text-white/40'}`} />
+                       {i === 2 ? null : <div className="w-1 h-1 rounded-full bg-transparent" />}
+                     </div>
                    ))}
                 </div>
              </div>
@@ -874,73 +1220,126 @@ const VideoPreviewArea = () => (
         </div>
 
         {/* Action Panel */}
-        <div className="lg:col-span-7 space-y-16">
-           <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-              <motion.div 
-                initial={{ opacity: 0, x: 20 }}
-                whileInView={{ opacity: 1, x: 0 }}
-                viewport={{ once: true }}
-                className="p-12 bg-[#FAF9F6] rounded-[4rem] border border-slate-100 space-y-10 shadow-sm"
-              >
-                 <h4 className="text-[11px] font-bold text-slate-400 uppercase tracking-[0.3em]">导出清单 / DNA PACK</h4>
-                 <div className="space-y-4">
-                    {[
-                      { name: '爆款封面 A (高点击率定制)', ext: 'PNG', size: '2.4MB' },
-                      { name: 'AI 字幕流 (适配语言节奏)', ext: 'SRT', size: '12KB' },
-                      { name: '4K 已切片素材 (HOOK核心)', ext: 'MOV', size: '38.5MB' },
-                      { name: 'SEO 发布标签组', ext: 'TXT', size: '1KB' }
-                    ].map((file, i) => (
-                      <div key={i} className="flex items-center justify-between p-6 bg-white rounded-3xl border border-slate-50 group hover:border-brand/40 transition-all hover:translate-x-2">
-                        <div className="flex items-center gap-5">
-                          <div className="w-12 h-12 bg-slate-50 rounded-2xl flex items-center justify-center text-slate-300 group-hover:bg-brand group-hover:text-white transition-all">
-                            <Download className="w-6 h-6" />
-                          </div>
-                          <div>
-                            <p className="text-sm font-bold text-slate-900 group-hover:text-brand transition-colors">{file.name}</p>
-                            <p className="text-[10px] text-slate-400 font-mono tracking-widest">{file.ext} • {file.size}</p>
-                          </div>
-                        </div>
-                        <button className="text-slate-200 hover:text-brand transition-colors"><ExternalLink className="w-5 h-5" /></button>
-                      </div>
-                    ))}
+        <div className="lg:col-span-7 space-y-12">
+           
+           {/* Editor & Chart Section */}
+           <div className="grid grid-cols-1 xl:grid-cols-2 gap-8">
+             {/* Inline Editor */}
+             <motion.div 
+               initial={{ opacity: 0, x: 20 }}
+               whileInView={{ opacity: 1, x: 0 }}
+               viewport={{ once: true }}
+               className="p-10 bg-white border border-slate-100 rounded-[3.5rem] space-y-8 shadow-2xl premium-shadow flex flex-col min-h-[500px]"
+             >
+               <div className="flex items-center justify-between">
+                 <h4 className="text-[11px] font-bold text-brand uppercase tracking-[0.3em] flex items-center gap-2">
+                   <Edit3 className="w-4 h-4" /> 智能图文草稿箱
+                 </h4>
+               </div>
+               
+               <div className="space-y-6 flex-1 flex flex-col">
+                 <div className="space-y-3 flex-1 flex flex-col">
+                   <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest pl-2">首帧爆点 (Hook)</label>
+                   <textarea 
+                     value={analysisResult.hooks[0]?.content || ''}
+                     onChange={(e) => {
+                       const newHooks = [...analysisResult.hooks];
+                       if(newHooks[0]) newHooks[0].content = e.target.value;
+                       setAnalysisResult({...analysisResult, hooks: newHooks});
+                     }}
+                     className="w-full bg-slate-50 border border-slate-100 p-5 rounded-[2rem] font-bold text-slate-900 resize-none focus:outline-none focus:border-brand/40 focus:ring-4 focus:ring-brand/10 transition-all flex-[0.3] min-h-[100px]"
+                   />
                  </div>
-              </motion.div>
+                 <div className="space-y-3 flex-1 flex flex-col">
+                   <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest pl-2">正文配文与标签 (支持插入图片)</label>
+                   <RichEditor 
+                     html={analysisResult.caption}
+                     onChange={(c) => setAnalysisResult({...analysisResult, caption: c})}
+                   />
+                 </div>
+               </div>
+             </motion.div>
 
-              <motion.div 
+             {/* Radar / Bar Chart */}
+             <motion.div 
                 initial={{ opacity: 0, x: 20 }}
                 whileInView={{ opacity: 1, x: 0 }}
                 viewport={{ once: true }}
-                transition={{ delay: 0.2 }}
-                className="p-12 bg-white border border-slate-100 rounded-[4rem] space-y-12 shadow-2xl premium-shadow"
+                transition={{ delay: 0.1 }}
+                className="p-10 bg-[#FAF9F6] border border-slate-100 rounded-[3.5rem] space-y-8 shadow-sm flex flex-col"
               >
-                 <h4 className="text-[11px] font-bold text-brand uppercase tracking-[0.3em]">AI 流量核查 / FINAL CHECK</h4>
-                 <div className="space-y-6">
+                 <h4 className="text-[11px] font-bold text-slate-400 uppercase tracking-[0.3em] flex items-center gap-2">
+                   <PieChart className="w-4 h-4" /> 预估数据雷达
+                 </h4>
+                 
+                 <div className="space-y-6 flex-1 justify-center flex flex-col">
                     {[
-                      '黄金3秒开头是否捕捉到动态张力？',
-                      '主标题是否包含“情感共鸣点”？',
-                      '封面文字是否有视觉盲区？',
-                      '话题标签是否匹配实时流量池？',
-                      '搜索关键词是否击穿核心痛点？'
-                    ].map((check, i) => (
-                      <div key={i} className="flex items-start gap-5 cursor-pointer group">
-                         <div className={`mt-0.5 w-7 h-7 rounded-xl border-2 flex items-center justify-center transition-all ${i < 3 ? 'bg-brand border-brand text-white' : 'border-slate-100 group-hover:border-brand/40'}`}>
-                            {(i < 3) && <Check className="w-4 h-4" />}
-                         </div>
-                         <span className={`text-base font-medium ${i < 3 ? 'text-slate-300 line-through' : 'text-slate-700'}`}>{check}</span>
+                      { l: '综合商业指数', val: strategyWeights[0]?.value || 75 },
+                      { l: '搜索占坑预估', val: strategyWeights[1]?.value || 60 },
+                      { l: '留存与完播率', val: strategyWeights[2]?.value || 40 },
+                      { l: '自然原生感', val: strategyWeights[3]?.value || 85 },
+                      { l: '互动转化率', val: Math.round(((strategyWeights[0]?.value || 75) + (strategyWeights[3]?.value || 85)) / 2) }
+                    ].map((score, i) => (
+                      <div key={i} className="space-y-2 group/bar">
+                        <div className="flex justify-between text-[11px] font-bold">
+                          <span className="text-slate-600 group-hover/bar:text-brand transition-colors">{score.l}</span>
+                          <span className="text-brand font-mono">{score.val}</span>
+                        </div>
+                        <div className="h-2 bg-slate-200 rounded-full overflow-hidden">
+                          <motion.div 
+                            initial={{ width: 0 }}
+                            whileInView={{ width: `${score.val}%` }}
+                            viewport={{ once: true }}
+                            transition={{ duration: 1, delay: i * 0.1 }}
+                            className="h-full bg-brand rounded-full relative"
+                          >
+                             <div className="absolute inset-0 bg-white/20 w-full h-full" style={{ maskImage: 'linear-gradient(45deg, transparent 25%, rgba(0,0,0,1) 25%, rgba(0,0,0,1) 50%, transparent 50%, transparent 75%, rgba(0,0,0,1) 75%, rgba(0,0,0,1))', maskSize: '1rem 1rem' }} />
+                          </motion.div>
+                        </div>
                       </div>
                     ))}
                  </div>
-                 <div className="p-6 bg-slate-50 rounded-3xl border border-slate-100/50">
-                    <div className="flex items-center gap-4 mb-3">
-                       <Zap className="w-5 h-5 text-brand fill-current" />
-                       <span className="text-[11px] font-bold text-slate-900 uppercase tracking-widest">流量爆感预估</span>
-                    </div>
-                    <p className="text-sm text-slate-500 leading-relaxed">
-                       “当前方案在 <span className="text-brand font-bold">#深夜食堂</span> 赛道的点击潜力已超过 94% 的同期存量内容。建议在 18:00-20:00 黄金时段发布。”
+                 
+                 <div className="p-5 bg-slate-900 rounded-[2rem] border border-slate-800 text-center">
+                    <p className="text-xs text-white/70 leading-relaxed font-light">
+                       当前方案在 <span className="text-brand font-bold">{analysisResult.tags[0] || '#热门'}</span> 赛道的点击潜力已超过 94% 存量内容。
                     </p>
                  </div>
               </motion.div>
            </div>
+
+           {/* Export Pack */}
+           <motion.div 
+             initial={{ opacity: 0, y: 20 }}
+             whileInView={{ opacity: 1, y: 0 }}
+             viewport={{ once: true }}
+             className="p-12 bg-white rounded-[4rem] border border-slate-100 space-y-10 shadow-sm"
+           >
+              <h4 className="text-[11px] font-bold text-slate-400 uppercase tracking-[0.3em] flex justify-between items-center">
+                <span>导出清单 / DNA PACK</span>
+                <button onClick={handleExport} className="text-brand hover:underline">{exporting ? '导出中...' : '一键打包导出'}</button>
+              </h4>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                 {[
+                   { name: '爆款封面 A (高点击率定制)', ext: 'PNG', size: '2.4MB' },
+                   { name: 'AI 字幕流 (适配语言节奏)', ext: 'SRT', size: '12KB' },
+                   { name: '4K 已切片素材 (HOOK核心)', ext: 'MOV', size: '38.5MB' },
+                   { name: '决策文案与标签组', ext: 'TXT', size: '1KB' }
+                 ].map((file, i) => (
+                   <div key={i} className="flex items-center justify-between p-6 bg-slate-50/50 rounded-3xl border border-slate-100 hover:border-brand/40 transition-all hover:-translate-y-1 group">
+                     <div className="flex items-center gap-5">
+                       <button onClick={handleExport} className="w-12 h-12 bg-white shadow-sm rounded-2xl flex items-center justify-center text-slate-400 group-hover:bg-brand group-hover:text-white transition-all">
+                         <Download className="w-5 h-5" />
+                       </button>
+                       <div>
+                         <p className="text-sm font-bold text-slate-900 group-hover:text-brand transition-colors">{file.name}</p>
+                         <p className="text-[10px] text-slate-400 font-mono tracking-widest">{file.ext} • {file.size}</p>
+                       </div>
+                     </div>
+                   </div>
+                 ))}
+              </div>
+           </motion.div>
 
            <motion.div 
               initial={{ opacity: 0, y: 30 }}
@@ -952,11 +1351,12 @@ const VideoPreviewArea = () => (
                  <div className="space-y-10">
                     <h4 className="text-3xl md:text-4xl font-display font-medium leading-tight">投产比最大化，<br/>由此开始。</h4>
                     <p className="text-white/40 text-lg font-light leading-relaxed">导出所有经过视觉 DNA 重塑与 AI 决策优化的素材，一键同步您的内容工作流。</p>
-                    <button className="w-full sm:w-auto px-12 py-6 bg-brand text-white rounded-[2.5rem] font-bold text-xl hover:shadow-[0_0_30px_rgba(252,53,76,0.4)] transition-all flex items-center justify-center gap-4 active:scale-[0.98]">
-                       打包导出全套方案
-                       <Download className="w-7 h-7" />
+                    <button onClick={handleExport} className="w-full sm:w-auto px-12 py-6 bg-brand text-white rounded-[2.5rem] font-bold text-xl hover:shadow-[0_0_30px_rgba(252,53,76,0.4)] transition-all flex items-center justify-center gap-4 active:scale-[0.98]">
+                       {exporting ? '正在生成包裹...' : '打包导出全套方案'}
+                       {exporting ? <Zap className="w-7 h-7 animate-pulse" /> : <Download className="w-7 h-7" />}
                     </button>
                  </div>
+
                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                     {[
                       { icon: FileText, t: '多格式导出', desc: 'PDF/JSON/PPT' },
@@ -981,7 +1381,9 @@ const VideoPreviewArea = () => (
       </div>
     </div>
   </section>
-);
+  );
+};
+
 const TrendSection = () => (
   <section className="py-32 bg-[#FCFAF8] relative overflow-hidden">
     <div className="max-w-7xl mx-auto px-6 relative z-10">
@@ -1160,49 +1562,37 @@ const HistoryPage = ({ setView }: { setView: (v: View) => void }) => (
       </div>
     </div>
 
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-      {[
-        { title: '春季穿搭：极简风格', date: '2026-05-12', niche: '时尚穿搭', status: '已完成', pkg: '已导出', color: 'bg-emerald-50 text-emerald-600' },
-        { title: '成都探店：不倒翁火锅', date: '2026-05-10', niche: '美食探店', status: '进行中', pkg: '待导出', color: 'bg-amber-50 text-amber-600' },
-        { title: 'AI 绘画工具评测', date: '2026-05-08', niche: '科技数码', status: '已完成', pkg: '已导出', color: 'bg-emerald-50 text-emerald-600' },
-        { title: '夏日防晒霜红黑榜', date: '2026-05-05', niche: '美妆护肤', status: '已完成', pkg: '已导出', color: 'bg-emerald-50 text-emerald-600' },
-      ].map((item, i) => (
+    <div className="flex flex-col items-center justify-center py-20 px-6 text-center">
+      <div className="relative mb-10">
+        <History className="w-32 h-32 text-slate-100 drop-shadow-sm" />
         <motion.div 
-          key={i}
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: i * 0.1 }}
-          className="group p-8 bg-white border border-slate-100 rounded-[2.5rem] hover:border-brand/40 hover:shadow-2xl transition-all duration-500 premium-shadow"
-        >
-          <div className="flex justify-between items-start mb-8">
-            <div className={`px-4 py-1.5 rounded-full text-[10px] font-bold uppercase tracking-widest ${item.color}`}>
-              {item.status}
-            </div>
-            <button className="p-2 text-slate-300 hover:text-brand transition-colors">
-              <MoreVertical className="w-5 h-5" />
-            </button>
-          </div>
-          <h3 className="text-xl font-bold text-slate-900 mb-4 group-hover:text-brand transition-colors">{item.title}</h3>
-          <div className="flex items-center gap-4 text-[11px] font-bold text-slate-400 uppercase tracking-widest mb-10">
-            <span>{item.date}</span>
-            <span>•</span>
-            <span>{item.niche}</span>
-          </div>
-          
-          <div className="pt-8 border-t border-slate-50 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Package className="w-4 h-4 text-slate-300" />
-              <span className="text-xs font-bold text-slate-400">{item.pkg}</span>
-            </div>
-            <button onClick={() => setView('export')} className="text-sm font-bold text-brand hover:underline">查看导出</button>
-          </div>
-        </motion.div>
-      ))}
+          animate={{ scale: [1, 1.1, 1], opacity: [0.5, 0.8, 0.5] }}
+          transition={{ duration: 3, repeat: Infinity }}
+          className="absolute inset-0 bg-brand/5 blur-2xl rounded-full"
+        />
+      </div>
+      <h3 className="text-2xl font-bold text-slate-900 mb-4 tracking-tight">您的创作之旅刚刚开始</h3>
+      <p className="text-slate-400 text-base mb-10 max-w-sm leading-relaxed">第一篇爆款笔记会在 5 分钟后从这里诞生。<br/>所有的分析记录与资产都将安全存档于此。</p>
+      <button onClick={() => setView('home')} className="px-10 py-5 bg-brand text-white rounded-[2rem] font-bold text-lg hover:shadow-[0_0_30px_rgba(252,53,76,0.3)] transition-all flex items-center gap-3 active:scale-95">
+        <Sparkles className="w-5 h-5 fill-current" />
+        立即开始创作
+      </button>
     </div>
   </div>
 );
 
-const ExportCenterPage = () => (
+const ExportCenterPage = ({ setView, showToast }: { setView: (v: View) => void, showToast: (msg: string, type?: 'success'|'error'|'info') => void }) => {
+  const [downloadingId, setDownloadingId] = useState<number | null>(null);
+
+  const handleDownload = (i: number) => {
+    setDownloadingId(i);
+    setTimeout(() => {
+      setDownloadingId(null);
+      showToast('下载已完成，保存在 Downloads 文件夹中。', 'success');
+    }, 1500);
+  };
+
+  return (
   <div className="pt-32 pb-24 px-6 max-w-7xl mx-auto">
     <div className="mb-20">
       <div className="flex items-center gap-3 mb-6">
@@ -1215,30 +1605,22 @@ const ExportCenterPage = () => (
 
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-16">
       <div className="lg:col-span-8 space-y-8">
-        {[
-          { title: 'RedHook_Package_2026_0512.zip', size: '42.5 MB', type: 'FULL_PACKAGE', date: '10 分钟前' },
-          { title: '春季穿搭_脚本精修版.pdf', size: '1.2 MB', type: 'PDF_GUIDE', date: '2 小时前' },
-          { title: '预览视频_V1_带特效.mp4', size: '18.4 MB', type: 'PREVIEW_VIDEO', date: '昨天' },
-        ].map((item, i) => (
-          <div key={i} className="flex items-center justify-between p-8 bg-white border border-slate-100 rounded-[2.5rem] premium-shadow hover:border-brand/20 transition-all group">
-            <div className="flex items-center gap-6">
-              <div className="w-14 h-14 rounded-2xl bg-brand/[0.04] flex items-center justify-center text-brand">
-                {item.type === 'FULL_PACKAGE' ? <Layout className="w-6 h-6" /> : <FileText className="w-6 h-6" />}
-              </div>
-              <div>
-                <h4 className="font-bold text-slate-900 mb-1">{item.title}</h4>
-                <div className="flex items-center gap-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
-                  <span>{item.size}</span>
-                  <span>{item.date}</span>
-                </div>
-              </div>
-            </div>
-            <button className="px-8 py-3 bg-slate-900 text-white rounded-2xl font-bold text-sm hover:bg-brand transition-all flex items-center gap-3">
-              下载
-              <Download className="w-4 h-4" />
-            </button>
+        <div className="flex flex-col items-center justify-center py-20 px-6 text-center border border-slate-100 rounded-[3rem] bg-white premium-shadow">
+          <div className="relative mb-10">
+            <Package className="w-32 h-32 text-slate-100 drop-shadow-sm" />
+            <motion.div 
+              animate={{ scale: [1, 1.1, 1], opacity: [0.5, 0.8, 0.5] }}
+              transition={{ duration: 3, repeat: Infinity }}
+              className="absolute inset-0 bg-brand/5 blur-2xl rounded-full"
+            />
           </div>
-        ))}
+          <h3 className="text-2xl font-bold text-slate-900 mb-4 tracking-tight">暂无任何导出资源</h3>
+          <p className="text-slate-400 text-base mb-10 max-w-sm leading-relaxed">您的首个灵感包裹正等待被创造。<br/>在工作台完成生成后，即可将其一键打包至此。</p>
+          <button onClick={() => setView('home')} className="px-10 py-5 bg-brand text-white rounded-[2rem] font-bold text-lg hover:shadow-[0_0_30px_rgba(252,53,76,0.3)] transition-all flex items-center gap-3 active:scale-95">
+            <Sparkles className="w-5 h-5 fill-current" />
+            前往工作台探索
+          </button>
+        </div>
       </div>
       
       <div className="lg:col-span-4 space-y-8">
@@ -1260,9 +1642,14 @@ const ExportCenterPage = () => (
       </div>
     </div>
   </div>
-);
+  );
+};
 
-const DemoCenterPage = () => (
+const DemoCenterPage = () => {
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [activeDemo, setActiveDemo] = useState("主线全流程演示");
+
+  return (
   <div className="pt-32 pb-24 px-6 max-w-7xl mx-auto">
     <div className="text-center mb-20">
       <div className="inline-flex items-center gap-3 px-5 py-2 bg-slate-50 border border-slate-100 rounded-full mb-8 shadow-sm">
@@ -1273,17 +1660,29 @@ const DemoCenterPage = () => (
       <p className="text-xl text-slate-500 max-w-2xl mx-auto font-light">只需 5 分钟，解锁 AI 驱动的小红书创作全流程。</p>
     </div>
 
-    <div className="mb-24 rounded-[4rem] overflow-hidden border border-slate-100 shadow-2xl relative group cursor-pointer">
-      <img src="https://images.unsplash.com/photo-1542744173-8e7e53415bb0?w=1600&auto=format&fit=crop&q=80" alt="demo" className="w-full h-[600px] object-cover transition-transform duration-700 group-hover:scale-105" />
-      <div className="absolute inset-0 bg-slate-900/40 flex items-center justify-center">
-        <div className="w-32 h-32 rounded-full bg-white/20 backdrop-blur-3xl flex items-center justify-center text-white border border-white/30 animate-pulse">
-          <Play className="w-12 h-12 fill-white ml-2" />
+    <div 
+      className="mb-24 rounded-[4rem] overflow-hidden border border-slate-100 shadow-2xl relative group cursor-pointer bg-slate-900"
+      onClick={() => setIsPlaying(true)}
+    >
+      <img src="https://images.unsplash.com/photo-1542744173-8e7e53415bb0?w=1600&auto=format&fit=crop&q=80" alt="demo" className={`w-full h-[600px] object-cover transition-all duration-1000 ${isPlaying ? 'scale-110 opacity-30 blur-sm' : 'opacity-100 group-hover:scale-105'}`} />
+      
+      {!isPlaying ? (
+        <div className="absolute inset-0 bg-slate-900/40 flex items-center justify-center">
+          <div className="w-32 h-32 rounded-full bg-white/20 backdrop-blur-3xl flex items-center justify-center text-white border border-white/30 animate-pulse">
+            <Play className="w-12 h-12 fill-white ml-2" />
+          </div>
         </div>
-      </div>
-      <div className="absolute bottom-12 left-12 right-12 flex items-end justify-between text-white">
+      ) : (
+        <div className="absolute inset-0 flex flex-col items-center justify-center text-white space-y-6">
+          <div className="w-20 h-20 border-4 border-brand border-t-transparent rounded-full animate-spin"></div>
+          <p className="font-bold tracking-widest uppercase text-brand">缓冲演示视频中...</p>
+        </div>
+      )}
+
+      <div className="absolute bottom-12 left-12 right-12 flex items-end justify-between text-white z-10">
         <div>
-          <h3 className="text-3xl font-display font-bold mb-2">主线全流程演示</h3>
-          <p className="text-white/60 font-light">从素材投喂到全包导出的极致体验 / 4:20</p>
+          <h3 className="text-3xl font-display font-bold mb-2">{activeDemo}</h3>
+          <p className="text-white/60 font-light">正在播放精彩片段 / 点击画面播放</p>
         </div>
       </div>
     </div>
@@ -1295,21 +1694,30 @@ const DemoCenterPage = () => (
         { title: '决策工作台', desc: '如何解读 AI 爆款建议', time: '2:20' },
         { title: '预览与导出', desc: '发布前的最后一次预览', time: '1:30' },
       ].map((demo, i) => (
-        <div key={i} className="bg-white border border-slate-100 rounded-[2.5rem] overflow-hidden hover:border-brand/40 transition-all premium-shadow group">
+        <div 
+          key={i} 
+          onClick={() => {
+            setActiveDemo(demo.title);
+            setIsPlaying(false);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          className={`bg-white border rounded-[2.5rem] overflow-hidden transition-all premium-shadow group cursor-pointer ${activeDemo === demo.title ? 'border-brand shadow-brand/10 shadow-lg' : 'border-slate-100 hover:border-brand/40'}`}
+        >
           <div className="h-48 bg-slate-100 relative overflow-hidden">
-             <div className="absolute inset-0 bg-slate-900/10 group-hover:bg-slate-900/0 transition-all" />
+             <div className={`absolute inset-0 transition-all ${activeDemo === demo.title ? 'bg-brand/10' : 'bg-slate-900/10 group-hover:bg-slate-900/0'}`} />
              <div className="absolute top-4 right-4 px-3 py-1.5 bg-slate-900 text-white text-[10px] font-bold rounded-full">{demo.time}</div>
              <Play className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-8 h-8 text-white opacity-0 group-hover:opacity-100 transition-all" />
           </div>
           <div className="p-8">
-            <h4 className="font-bold text-slate-900 mb-2">{demo.title}</h4>
+            <h4 className={`font-bold mb-2 ${activeDemo === demo.title ? 'text-brand' : 'text-slate-900'}`}>{demo.title}</h4>
             <p className="text-sm text-slate-400 font-light leading-relaxed">{demo.desc}</p>
           </div>
         </div>
       ))}
     </div>
   </div>
-);
+  );
+};
 
 const HelpCenterPage = () => {
   const [activeTab, setActiveTab] = useState('getting-started');
@@ -1374,9 +1782,21 @@ const HelpCenterPage = () => {
   );
 };
 
-const KnowledgeHub = () => (
+const KnowledgeHub = () => {
+  const [activeArticle, setActiveArticle] = useState<number | null>(null);
+
+  const articles = [
+    { title: '垂直赛道定位指南', desc: '如何确定自己的内容边界，避免风格太散导致的粉丝流失。', icon: Filter, content: '选择赛道并非越小众越好，而是要找到“你的优势”与“市场需求”的交集。比如你可以将“美妆”加上“敏干皮”的标签。' },
+    { title: '小红书标题黑马公式', desc: '拆解高点击标题的 3 个核心要素：好奇、焦虑与极致利他。', icon: MessageSquare, content: '标题 = 情绪触发 (竟然) + 核心方案 (这样吃) + 预期结果 (瘦了10斤)。不要直接写结论，要留下信息缺口。' },
+    { title: '爆款开头的黄金3秒', desc: '为什么前3秒决定了80%的生命周期？如何建立视觉冲突。', icon: Zap, content: '前三秒如果不扔出诱饵，用户一定会划走。尝试使用：强烈的局部特写、出乎意料的动作、或者直接抛出用户的最大痛点。' },
+    { title: '关键词 SEO 埋点技巧', desc: '如何让你的内容在搜索结果中稳居前排，获取长尾垂直流量。', icon: Search, content: '不要在标题里堆砌词汇。把核心关键词自然地融入标题前10个字，其次在首段和结尾自然重复，最后打好标签体系。' },
+    { title: '账号权重与分发逻辑', desc: '深度解读小红书算法：从初始流量池到全域推荐的跃迁。', icon: BarChart3, content: '算法通过 CES (点赞、收藏、评论、转发) 来打分。初级池约500曝光，如果点击率>10%，不仅会扩量，还会触及非粉丝。' },
+    { title: '内容收藏价值提升', desc: '什么样的内容会让用户“舍不得划走”并点击收藏文件夹？', icon: Bookmark, content: '相比于点赞因为“好看”，收藏通常因为“有用”。提供干货清单、明确的步骤流程、或是整理好的资源包。' },
+  ];
+
+  return (
   <section className="py-32 bg-white flex flex-col items-center">
-    <div className="max-w-7xl mx-auto px-6">
+    <div className="max-w-7xl mx-auto px-6 w-full">
       <div className="text-center mb-24">
         <div className="inline-flex items-center gap-3 px-5 py-2 bg-slate-50 border border-slate-100 rounded-full mb-8 shadow-sm">
           <BookCard className="w-4 h-4 text-slate-400" />
@@ -1387,30 +1807,39 @@ const KnowledgeHub = () => (
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-10">
-        {[
-          { title: '垂直赛道定位指南', desc: '如何确定自己的内容边界，避免风格太散导致的粉丝流失。', icon: Filter },
-          { title: '小红书标题黑马公式', desc: '拆解高点击标题的 3 个核心要素：好奇、焦虑与极致利他。', icon: MessageSquare },
-          { title: '爆款开头的黄金3秒', desc: '为什么前3秒决定了80%的生命周期？如何建立视觉冲突。', icon: Zap },
-          { title: '关键词 SEO 埋点技巧', desc: '如何让你的内容在搜索结果中稳居前排，获取长尾垂直流量。', icon: Search },
-          { title: '账号权重与分发逻辑', desc: '深度解读小红书算法：从初始流量池到全域推荐的跃迁。', icon: BarChart3 },
-          { title: '内容收藏价值提升', desc: '什么样的内容会让用户“舍不得划走”并点击收藏文件夹？', icon: Bookmark },
-        ].map((item, i) => (
+        {articles.map((item, i) => (
           <motion.div 
             key={i}
+            onClick={() => setActiveArticle(i)}
             whileHover={{ y: -10 }}
-            className="p-10 bg-[#FAF9F6] border border-slate-100 rounded-[3rem] group hover:bg-white hover:border-brand/30 hover:shadow-2xl transition-all duration-500"
+            className={`cursor-pointer p-10 border rounded-[3rem] group transition-all duration-500 shadow-sm ${activeArticle === i ? 'bg-white border-brand shadow-xl' : 'bg-[#FAF9F6] border-slate-100 hover:bg-white hover:border-brand/30 hover:shadow-2xl'}`}
           >
-            <div className="w-14 h-14 rounded-2xl bg-white border border-slate-50 flex items-center justify-center text-brand mb-8 group-hover:bg-brand group-hover:text-white transition-all shadow-sm">
+            <div className={`w-14 h-14 rounded-2xl border flex items-center justify-center mb-8 transition-all shadow-sm ${activeArticle === i ? 'bg-brand text-white border-brand' : 'bg-white border-slate-50 text-brand group-hover:bg-brand group-hover:text-white'}`}>
               <item.icon className="w-6 h-6" />
             </div>
             <h4 className="text-2xl font-display font-bold text-slate-900 mb-4 tracking-tight">{item.title}</h4>
-            <p className="text-slate-500 leading-relaxed font-light">{item.desc}</p>
+            <p className="text-slate-500 leading-relaxed font-light mb-6">{item.desc}</p>
+            
+            <AnimatePresence>
+              {activeArticle === i && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={{ opacity: 0, height: 0 }}
+                  className="pt-6 border-t border-slate-100 overflow-hidden"
+                >
+                  <p className="font-bold text-slate-800 leading-relaxed"><span className="text-brand">AI 拆解：</span>{item.content}</p>
+                  <button onClick={(e) => { e.stopPropagation(); setActiveArticle(null); }} className="mt-4 text-sm font-bold text-slate-400 hover:text-brand transition-colors">收起内容</button>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </motion.div>
         ))}
       </div>
     </div>
   </section>
-);
+  );
+};
 
 const BookCard = ({ className }: { className?: string }) => (
   <div className={className}>
@@ -1425,6 +1854,34 @@ export default function App() {
   const [appState, setAppState] = useState<AppState>('idle');
   const [syncData, setSyncData] = useState<SyncData | null>(null);
   const [currentView, setCurrentView] = useState<View>('home');
+  const [files, setFiles] = useState<FileItem[]>([]);
+  
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const showToast = (message: string, type: 'success' | 'error' | 'info' = 'info') => {
+    const id = Math.random().toString(36).substring(7);
+    setToasts(prev => [...prev, { id, message, type }]);
+    setTimeout(() => {
+      setToasts(prev => prev.filter(t => t.id !== id));
+    }, 3000);
+  };
+  
+  const [strategyWeights, setStrategyWeights] = useState<StrategyWeight[]>([
+    { id: 'conversion', label: '商业转化', sideA: '硬广直给', sideB: '自然流露', value: 75 },
+    { id: 'seo', label: '搜索占坑', sideA: '泛流量', sideB: '精准词', value: 60 },
+    { id: 'retention', label: '完播率', sideA: '前置结果', sideB: '悬念反转', value: 40 },
+    { id: 'native', label: '平台原生感', sideA: '精美包装', sideB: '真实生活', value: 85 }
+  ]);
+  
+  const [coreAnchors, setCoreAnchors] = useState<CoreAnchor[]>([
+    { id: 'emotion', label: '#人物情绪', active: false },
+    { id: 'conflict', label: '#冲突点', active: true },
+    { id: 'dry', label: '#干货信息', active: true },
+    { id: 'comment', label: '#评论引导', active: false },
+    { id: 'save', label: '#收藏点', active: true },
+    { id: 'persona', label: '#人设标签', active: false },
+  ]);
+
+  const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null);
 
   const handleConnect = () => {
     setAccountStatus('connecting');
@@ -1445,17 +1902,112 @@ export default function App() {
     setSyncData(null);
   };
 
-  const handleStartAnalysis = () => {
+  const handleStartAnalysis = async () => {
+    if (files.length === 0) {
+      showToast("请先投喂原始片段！", "error");
+      return;
+    }
     setAppState('processing');
-    setTimeout(() => setAppState('result'), 4000);
+
+    try {
+      const frames: string[] = [];
+      const file = files[0].file;
+      
+      const captureFromVideo = (): Promise<void> => new Promise((resolve) => {
+        const video = document.createElement('video');
+        video.src = URL.createObjectURL(file);
+        video.crossOrigin = 'anonymous';
+        video.muted = true;
+        
+        video.onloadeddata = () => {
+          if (video.duration > 0) {
+            video.currentTime = video.duration * 0.25;
+          } else {
+            resolve();
+          }
+        };
+        
+        let frameCount = 0;
+        video.onseeked = () => {
+          const canvas = document.createElement('canvas');
+          const scale = Math.min(800 / video.videoWidth, 800 / video.videoHeight, 1);
+          canvas.width = video.videoWidth * scale;
+          canvas.height = video.videoHeight * scale;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            frames.push(canvas.toDataURL('image/jpeg', 0.8));
+          }
+          frameCount++;
+          if (frameCount === 1) {
+            video.currentTime = video.duration * 0.75;
+          } else {
+            resolve();
+          }
+        };
+        video.onerror = () => resolve();
+      });
+
+      const captureFromImage = (): Promise<void> => new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+           if (e.target?.result && typeof e.target.result === 'string') {
+              frames.push(e.target.result);
+           }
+           resolve();
+        };
+        reader.onerror = () => resolve();
+        reader.readAsDataURL(file);
+      });
+
+      if (file.type.startsWith('video/')) {
+         await captureFromVideo();
+      } else if (file.type.startsWith('image/')) {
+         await captureFromImage();
+      }
+
+      const res = await fetch('/api/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ frames })
+      });
+
+      if (!res.ok) {
+        throw new Error('API Request Failed');
+      }
+
+      const result = await res.json();
+      
+      setAnalysisResult({
+        hooks: result.hooks || [{ id: '01', title: '分析结果', content: '未能生成Hook', impact: 90 }],
+        caption: result.caption || "未能生成正文",
+        tags: result.tags || coreAnchors.filter(a => a.active).map(a => a.label)
+      });
+      setAppState('result');
+      showToast('底层视觉 DNA 提取完毕！', 'success');
+
+    } catch (err) {
+      console.error(err);
+      // fallback
+      setAnalysisResult({
+        hooks: [
+          { id: '01', title: '分析结果', content: '“这是我遇到最震撼的一幕...”', impact: 95 }
+        ],
+        caption: "由于环境未配置 <br/>Gemini API Key，当前展示模拟的图文混排结构。您可以直接在这里<br/><br/><img src='https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=400&q=80' class='rich-img' style='max-width:100%;border-radius:0.5rem;margin:0.5rem 0' /><br/><br/>插入图片。快来试试吧！",
+        tags: ["默认模拟标签", ...coreAnchors.filter(a => a.active).map(a => a.label)]
+      });
+      setAppState('result');
+      showToast('使用本地回退模式展示结果。', 'info');
+    }
   };
 
   const renderContent = () => {
     switch (currentView) {
       case 'history': return <HistoryPage setView={setCurrentView} />;
-      case 'export': return <ExportCenterPage />;
+      case 'export': return <ExportCenterPage setView={setCurrentView} showToast={showToast} />;
       case 'help': return <HelpCenterPage />;
       case 'demo': return <DemoCenterPage />;
+      case 'lab': return <KnowledgeHub />;
       default: return (
         <>
           <Hero />
@@ -1471,6 +2023,9 @@ export default function App() {
                  syncData={syncData} 
                  onConnect={handleConnect} 
                  onDisconnect={handleDisconnect} 
+                 showToast={showToast}
+                 setSyncData={setSyncData}
+                 setAccountStatus={setAccountStatus}
                />
             </section>
 
@@ -1482,16 +2037,30 @@ export default function App() {
                <WorkspaceLayout 
                  appState={appState} 
                  onStart={handleStartAnalysis} 
+                 files={files}
+                 setFiles={setFiles}
+                 strategyWeights={strategyWeights}
+                 setStrategyWeights={setStrategyWeights}
+                 coreAnchors={coreAnchors}
+                 setCoreAnchors={setCoreAnchors}
+                 analysisResult={analysisResult}
+                 showToast={showToast}
                />
             </section>
 
-            {appState === 'result' && (
+            {appState === 'result' && analysisResult && (
               <motion.div 
                 initial={{ opacity: 0, y: 50 }}
                 animate={{ opacity: 1, y: 0 }}
                 className="space-y-32"
               >
-                 <VideoPreviewArea />
+                 <VideoPreviewArea 
+                   analysisResult={analysisResult} 
+                   setAnalysisResult={setAnalysisResult}
+                   files={files} 
+                   showToast={showToast}
+                   strategyWeights={strategyWeights}
+                 />
                  <TrendSection />
               </motion.div>
             )}
@@ -1506,6 +2075,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-bg-main selection:bg-brand selection:text-white overflow-x-hidden">
+      <ToastContainer toasts={toasts} />
       <Navbar 
         status={accountStatus} 
         onConnect={handleConnect} 
