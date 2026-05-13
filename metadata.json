@@ -1,0 +1,13 @@
+{
+  "name": "RedHook AI - 小红书开头与发布优化大师",
+  "description": "面向小红书创作者的 AI 增强工具，专注于通过开头优化、爆款标题和配文策略变现每一条素材。",
+  "requestFramePermissions": [
+    "camera",
+    "microphone"
+  ],
+  "majorCapabilities": [
+    "AI 内容辅助",
+    "视频开头优化",
+    "小红书数据决策"
+  ]
+}
